@@ -127,12 +127,13 @@ def build_chart(chart_type, word_list, highlight=None):
                               xaxis_opts=x_axis_opts))
 
     elif chart_type in ("饼图", "环形图"):
+        is_donut = chart_type == "环形图"   # 环形图 = 中间挖空的圆环（甜甜圈），不是玫瑰图
         c = (Pie(init_opts=init)
              # 一定要传 (词, 词频) 元组：pyecharts 的 add() 会把 dict 当成"键值对"去解包，
              # 传 {"name":..., "value":...} 会被解成 name="name"、value="value"（饼图就是这么坏掉的）
              .add("", list(zip(names, vals)),
-                  rosetype="radius" if chart_type == "环形图" else None,
-                  radius=["0%", "62%"], center=["60%", "55%"])
+                  radius=["40%", "66%"] if is_donut else ["0%", "66%"],
+                  center=["60%", "55%"])
              .set_global_opts(
                  title_opts=opts.TitleOpts(title=f"词频{chart_type}（前 {limit} 个）"),
                  tooltip_opts=opts.TooltipOpts(trigger="item"),

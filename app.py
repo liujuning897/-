@@ -10,23 +10,35 @@ from pyecharts.charts import Bar, Line, Pie, WordCloud, Scatter, Funnel
 from pyecharts import options as opts
 from pyecharts.globals import ThemeType
 
+# 放在最前面！宽页面模式
 st.set_page_config(layout="wide")
+
+# ---------- 参数（想改随时改这两个数） ----------
+TOP_N = 20              # 柱状图 / 折线图 / 散点图 / 词云图：展示前 20 个
+TOP_N_COMPACT = 10      # 饼图 / 环形图 / 漏斗图：项数太多必然重叠，只展示前 10 个
+COMPACT_TYPES = ("饼图", "环形图", "漏斗图")
 
 HL_COLOR = "#FF4D4F"    # 被点中的词：醒目的红
 DIM_COLOR = "#D9D9D9"   # 其余的词：浅灰
+CLOUD_DIM = "#BFBFBF"   # 词云里的灰（比图表用的灰深一点，不然看不清）
 
 stop_words = {"的", "了", "是", "在", "和", "有", "我", "他", "这", "也", "就",
               "都", "而", "及", "与", "等", "可以", "一个", "我们", "他们", "这个", "那个"}
 
+
+# ---------- 版本兼容：表格"点击选行"需要 Streamlit >= 1.35 ----------
 def _streamlit_version():
     try:
         return tuple(int(x) for x in _pkg_version("streamlit").split(".")[:2])
     except Exception:
         return (0, 0)
 
+
 HAS_TABLE_SELECT = _streamlit_version() >= (1, 35)
 
+
 def get_selected_rows(event):
+    """从 st.dataframe 的返回值里取出被点中的行号，兼容不同版本"""
     if event is None:
         return []
     try:
@@ -38,6 +50,8 @@ def get_selected_rows(event):
     except Exception:
         return []
 
+
+# ---------- 1. 抓取网页文本（加缓存，避免每次点击都重新爬网页） ----------
 @st.cache_data(show_spinner=False, ttl=3600)
 def fetch_text(url: str):
     headers = {"User-Agent": "Mozilla/5.0"}
@@ -46,6 +60,8 @@ def fetch_text(url: str):
     soup = BeautifulSoup(resp.text, "html.parser")
     return soup.get_text(strip=True)
 
+
+# ---------- 2. 分词 + 统计词频 + 过滤低频词 ----------
 @st.cache_data(show_spinner=False, ttl=3600)
 def count_words(text, min_freq):
     words = jieba.lcut(text)
@@ -59,98 +75,127 @@ def count_words(text, min_freq):
     filtered.sort(key=lambda x: x[1], reverse=True)
     return filtered
 
+
+# ---------- 3. 生成 pyecharts 图表（highlight = 被点中的那个词） ----------
 def build_chart(chart_type, word_list, highlight=None):
-    items = word_list[:20]
+    limit = TOP_N_COMPACT if chart_type in COMPACT_TYPES else TOP_N
+    items = word_list[:limit]
     names = [x[0] for x in items]
     vals = [x[1] for x in items]
-    if highlight not in names:
+    if highlight not in names:      # 换图型或改过滤条件后，旧的高亮词可能已经不在了
         highlight = None
 
     init = opts.InitOpts(theme=ThemeType.LIGHT, width="100%", height="520px",
                          animation_opts=opts.AnimationOpts(animation_duration=300))
 
-    def color_of(n):
-        return HL_COLOR if n == highlight else DIM_COLOR
+    def item_style(n):
+        """选中项亮红，其余项变浅灰半透明"""
+        return {"color": HL_COLOR if n == highlight else DIM_COLOR,
+                "opacity": 1.0 if n == highlight else 0.55}
 
-    def style_of(n):
-        return opts.ItemStyleOpts(color=color_of(n), opacity=1.0 if n == highlight else 0.65)
+    # 类目太多时 ECharts 会自动隔几个藏一个标签，这里强制全部显示并斜着摆
+    x_axis_opts = opts.AxisOpts(
+        axislabel_opts=opts.LabelOpts(interval=0, rotate=35, font_size=11))
 
     if chart_type == "柱状图":
-        y_axis = ([opts.BarItem(value=v, itemstyle_opts=style_of(n)) for n, v in items]
-                  if highlight else vals)
-        c = (Bar(init_opts=init).add_xaxis(names).add_yaxis("词频", y_axis)
+        c = (Bar(init_opts=init)
+             .add_xaxis(names)
+             .add_yaxis("词频", vals)
              .set_global_opts(title_opts=opts.TitleOpts(title="词频柱状图"),
-                              tooltip_opts=opts.TooltipOpts(trigger="axis")))
+                              tooltip_opts=opts.TooltipOpts(trigger="axis"),
+                              xaxis_opts=x_axis_opts))
+        if highlight:
+            # 直接改 series 的数据项，比用 BarItem 稳（不同版本对 BarItem 的必填参数要求不一致）
+            c.options["series"][0]["data"] = [
+                {"value": v, "itemStyle": item_style(n)} for n, v in items]
 
     elif chart_type == "折线图":
         mark_data = []
-        line_style = None
         if highlight:
             idx = names.index(highlight)
-            line_style = opts.ItemStyleOpts(color=HL_COLOR)
             mark_data = [opts.MarkPointItem(
                 coord=[names[idx], vals[idx]], value=vals[idx], symbol_size=55,
                 itemstyle_opts=opts.ItemStyleOpts(color=HL_COLOR),
                 label_opts=opts.LabelOpts(color=HL_COLOR, font_weight="bold"))]
-        c = (Line(init_opts=init).add_xaxis(names)
-             .add_yaxis("词频", vals, itemstyle_opts=line_style,
+        c = (Line(init_opts=init)
+             .add_xaxis(names)
+             .add_yaxis("词频", vals,
+                        itemstyle_opts=opts.ItemStyleOpts(color=HL_COLOR) if highlight else None,
                         markpoint_opts=opts.MarkPointOpts(data=mark_data) if mark_data else None)
              .set_global_opts(title_opts=opts.TitleOpts(title="词频折线图"),
-                              tooltip_opts=opts.TooltipOpts(trigger="axis")))
+                              tooltip_opts=opts.TooltipOpts(trigger="axis"),
+                              xaxis_opts=x_axis_opts))
 
     elif chart_type in ("饼图", "环形图"):
+        c = (Pie(init_opts=init)
+             # 一定要传 (词, 词频) 元组：pyecharts 的 add() 会把 dict 当成"键值对"去解包，
+             # 传 {"name":..., "value":...} 会被解成 name="name"、value="value"（饼图就是这么坏掉的）
+             .add("", list(zip(names, vals)),
+                  rosetype="radius" if chart_type == "环形图" else None,
+                  radius=["0%", "62%"], center=["60%", "55%"])
+             .set_global_opts(
+                 title_opts=opts.TitleOpts(title=f"词频{chart_type}（前 {limit} 个）"),
+                 tooltip_opts=opts.TooltipOpts(trigger="item"),
+                 legend_opts=opts.LegendOpts(orient="vertical", pos_left="left",
+                                             pos_top="middle", type_="scroll",
+                                             item_width=14, item_height=10, item_gap=6))
+             .set_series_opts(label_opts=opts.LabelOpts(is_show=False),
+                              tooltip_opts=opts.TooltipOpts(formatter="{b}: {c} ({d}%)")))
         if highlight:
-            data = [{"name": n, "value": v, "selected": n == highlight,
-                     "itemStyle": {"color": color_of(n), "opacity": 1.0 if n == highlight else 0.5},
-                     "label": {"show": n == highlight, "formatter": "{b}\n{c}",
-                               "color": HL_COLOR, "fontWeight": "bold"}}
-                    for n, v in items]
-        else:
-            data = [{"name": n, "value": v} for n, v in items]
-
-        pie = (Pie(init_opts=init)
-               .add("", data, rosetype="radius" if chart_type == "环形图" else None)
-               .set_global_opts(title_opts=opts.TitleOpts(title=f"词频{chart_type}"),
-                                tooltip_opts=opts.TooltipOpts(trigger="item"),
-                                legend_opts=opts.LegendOpts(orient="vertical", pos_left="left",
-                                                            pos_top="middle", type_="scroll",
-                                                            item_width=10, item_height=10))
-               .set_series_opts(label_opts=opts.LabelOpts(is_show=False),
-                                tooltip_opts=opts.TooltipOpts(formatter="{b}: {c} ({d}%)")))
-
-        if highlight:
-            pie.options["series"][0]["selectedMode"] = "single"
-            pie.options["series"][0]["selectedOffset"] = 16
-        c = pie
+            # add 完成后再替换数据项，纯 dict 一定能被序列化
+            c.options["series"][0]["data"] = [{
+                "name": n, "value": v,
+                "selected": n == highlight,
+                "itemStyle": item_style(n),
+                "label": {"show": n == highlight, "formatter": "{b}\n{c}",
+                          "color": HL_COLOR, "fontWeight": "bold"},
+            } for n, v in items]
+            c.options["series"][0]["selectedMode"] = "single"
+            c.options["series"][0]["selectedOffset"] = 16
 
     elif chart_type == "散点图":
-        y_axis = ([opts.ScatterItem(value=v, itemstyle_opts=style_of(n)) for n, v in items]
-                  if highlight else vals)
-        c = (Scatter(init_opts=init).add_xaxis(names).add_yaxis("词频", y_axis)
+        c = (Scatter(init_opts=init)
+             .add_xaxis(names)
+             .add_yaxis("词频", vals)
              .set_global_opts(title_opts=opts.TitleOpts(title="词频散点图"),
-                              tooltip_opts=opts.TooltipOpts(trigger="axis")))
+                              tooltip_opts=opts.TooltipOpts(trigger="axis"),
+                              xaxis_opts=x_axis_opts))
+        if highlight:
+            c.options["series"][0]["data"] = [
+                {"value": v, "symbolSize": 18 if n == highlight else 8,
+                 "itemStyle": item_style(n)} for n, v in items]
 
     elif chart_type == "漏斗图":
-        y_axis = ([opts.FunnelItem(name=n, value=v, itemstyle_opts=style_of(n))
-                   for n, v in items] if highlight else items)
-        c = (Funnel(init_opts=init).add("", y_axis)
-             .set_global_opts(title_opts=opts.TitleOpts(title="词频漏斗图"),
-                              tooltip_opts=opts.TooltipOpts(trigger="item")))
+        c = (Funnel(init_opts=init)
+             .add("", list(zip(names, vals)),
+                  label_opts=opts.LabelOpts(position="inside", font_size=12, color="#fff"))
+             .set_global_opts(title_opts=opts.TitleOpts(title=f"词频漏斗图（前 {limit} 个）"),
+                              tooltip_opts=opts.TooltipOpts(trigger="item"),
+                              legend_opts=opts.LegendOpts(is_show=False)))
+        if highlight:
+            c.options["series"][0]["data"] = [
+                {"name": n, "value": v, "itemStyle": item_style(n)} for n, v in items]
 
     elif chart_type == "词云图":
-        y_axis = ([opts.WordCloudItem(name=n, value=v,
-                                      textstyle_opts=opts.TextStyleOpts(color=color_of(n)))
-                   for n, v in items] if highlight else items)
-        c = (WordCloud(init_opts=init).add("词频", y_axis)
+        c = (WordCloud(init_opts=init)
+             .add("词频", list(zip(names, vals)))
              .set_global_opts(title_opts=opts.TitleOpts(title="词频词云图")))
+        if highlight:
+            c.options["series"][0]["data"] = [
+                {"name": n, "value": v,
+                 "textStyle": {"color": HL_COLOR if n == highlight else CLOUD_DIM,
+                               "fontWeight": "bolder" if n == highlight else "normal"}}
+                for n, v in items]
     else:
         c = None
     return c
 
 
+# ---------- 主页面 ----------
 st.title("URL 文本词频可视化工具")
 url_input = st.text_input("输入文章 URL：")
 
+# 侧边栏：图型筛选 + 低频过滤
 with st.sidebar:
     st.header("配置面板")
     chart_options = ["柱状图", "折线图", "饼图", "环形图", "散点图", "漏斗图", "词云图"]
@@ -170,27 +215,37 @@ if url_input:
             st.warning("没有统计到词，试试把「最低词频」调低，或换一个网页。")
         else:
             df = pd.DataFrame([{"词语": k, "词频": v} for k, v in top20])
+
+            # 左边表格，右边图表
             col_left, col_right = st.columns([0.9, 1.6])
 
             with col_left:
                 st.subheader("词频排名前 20 的词汇")
                 if HAS_TABLE_SELECT:
-                    event = st.dataframe(df, height=500, hide_index=True,
-                                         on_select="rerun",
-                                         selection_mode="single-row",
-                                         key="word_table")
+                    event = st.dataframe(
+                        df, height=500, hide_index=True,
+                        on_select="rerun",            # 选中后重新运行，好把结果传给图表
+                        selection_mode="single-row",  # 一次只选一行
+                        key="word_table",
+                    )
                     rows = get_selected_rows(event)
                 else:
                     st.dataframe(df, height=500, hide_index=True)
                     rows = []
                     st.caption("当前 Streamlit 版本低于 1.35，表格无法点击选中，请先 pip install -U streamlit")
 
+                # 被点中的词（行号越界或没选中就是 None）
                 highlight = df.iloc[rows[0]]["词语"] if rows and rows[0] < len(df) else None
                 if highlight:
                     st.success(f"已选中：{highlight}")
 
             with col_right:
                 chart = build_chart(selected_chart, top20, highlight)
+                # 饼图 / 环形图 / 漏斗图只画前 10 个，选中的词如果排在后面就提醒一下
+                if highlight and selected_chart in COMPACT_TYPES:
+                    shown_names = [k for k, _ in top20[:TOP_N_COMPACT]]
+                    if highlight not in shown_names:
+                        st.info(f"{selected_chart}只展示前 {TOP_N_COMPACT} 个词，「{highlight}」不在其中，换个词频更高的或换图表类型试试。")
                 if chart:
                     st.components.v1.html(chart.render_embed(), height=560, scrolling=False)
     except Exception as e:

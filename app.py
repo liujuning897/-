@@ -32,7 +32,7 @@ def count_words(text, min_freq):
     filtered.sort(key=lambda x: x[1], reverse=True)
     return filtered
 
-# 3. 生成 pyecharts 图表
+# 3. 生成 pyecharts 图表（修复词云 add 参数）
 def build_chart(chart_type, word_list):
     names = [x[0] for x in word_list[:20]]
     vals = [x[1] for x in word_list[:20]]
@@ -92,15 +92,18 @@ if url_input:
         word_freq = count_words(raw_text, min_frequency)
         top20 = word_freq[:20]
 
-        st.subheader("词频排名前 20 的词汇")
-        st.dataframe([{"词语": k, "词频": v} for k, v in top20])
+        # 左右分栏：左边表格，右边图表
+        col_left, col_right = st.columns([1, 1.3])
 
-        chart = build_chart(selected_chart, top20)
-        if chart:
-            # 嵌入 pyecharts 到 streamlit
-            html = chart.render_embed()
-            st.components.v1.html(html, height=600)
-        # 保存 render.html（满足 render() 渲染要求）
-        chart.render()
+        with col_left:
+            st.subheader("词频排名前 20 的词汇")
+            st.dataframe([{"词语": k, "词频": v} for k, v in top20], height=500)
+
+        with col_right:
+            chart = build_chart(selected_chart, top20)
+            if chart:
+                html = chart.render_embed()
+                st.components.v1.html(html, height=600)
+                chart.render()
     except Exception as e:
         st.error(f"出错：{e}")

@@ -7,6 +7,9 @@ from pyecharts.charts import Bar, Line, Pie, WordCloud, Scatter, Funnel
 from pyecharts import options as opts
 from pyecharts.globals import ThemeType
 
+# 放在最前面！宽页面模式
+st.set_page_config(layout="wide")
+
 # 停用词（简单版，可自行扩充）
 stop_words = {"的", "了", "是", "在", "和", "有", "我", "他", "这", "也", "就", "都", "而", "及", "与", "等", "可以", "一个", "我们", "他们", "这个", "那个"}
 
@@ -32,43 +35,45 @@ def count_words(text, min_freq):
     filtered.sort(key=lambda x: x[1], reverse=True)
     return filtered
 
-# 3. 生成 pyecharts 图表（修复词云 add 参数）
+# 3. 生成 pyecharts 图表（修复词云 add 参数，同时控制画布大小）
 def build_chart(chart_type, word_list):
     names = [x[0] for x in word_list[:20]]
     vals = [x[1] for x in word_list[:20]]
     data_pairs = list(zip(names, vals))
+    # 控制图表画布，不要过大
+    init = opts.InitOpts(theme=ThemeType.LIGHT, width="100%", height="520px")
 
     if chart_type == "柱状图":
-        c = (Bar(init_opts=opts.InitOpts(theme=ThemeType.LIGHT))
+        c = (Bar(init_opts=init)
              .add_xaxis(names)
              .add_yaxis("词频", vals)
              .set_global_opts(title_opts=opts.TitleOpts(title="词频柱状图"), tooltip_opts=opts.TooltipOpts(trigger="axis")))
     elif chart_type == "折线图":
-        c = (Line(init_opts=opts.InitOpts(theme=ThemeType.LIGHT))
+        c = (Line(init_opts=init)
              .add_xaxis(names)
              .add_yaxis("词频", vals)
              .set_global_opts(title_opts=opts.TitleOpts(title="词频折线图"), tooltip_opts=opts.TooltipOpts(trigger="axis")))
     elif chart_type == "饼图":
-        c = (Pie(init_opts=opts.InitOpts(theme=ThemeType.LIGHT))
+        c = (Pie(init_opts=init)
              .add("", data_pairs)
              .set_global_opts(title_opts=opts.TitleOpts(title="词频饼图"), tooltip_opts=opts.TooltipOpts(trigger="item")))
     elif chart_type == "环形图":
-        c = (Pie(init_opts=opts.InitOpts(theme=ThemeType.LIGHT))
+        c = (Pie(init_opts=init)
              .add("", data_pairs)
              .set_series_opts(label_opts=opts.LabelOpts(formatter="{b}: {c}"))
              .set_global_opts(title_opts=opts.TitleOpts(title="词频环形图"), tooltip_opts=opts.TooltipOpts(trigger="item"))
              .set_series_opts(rosetype="radius"))
     elif chart_type == "散点图":
-        c = (Scatter(init_opts=opts.InitOpts(theme=ThemeType.LIGHT))
+        c = (Scatter(init_opts=init)
              .add_xaxis(names)
              .add_yaxis("词频", vals)
              .set_global_opts(title_opts=opts.TitleOpts(title="词频散点图"), tooltip_opts=opts.TooltipOpts(trigger="axis")))
     elif chart_type == "漏斗图":
-        c = (Funnel(init_opts=opts.InitOpts(theme=ThemeType.LIGHT))
+        c = (Funnel(init_opts=init)
              .add("", data_pairs)
              .set_global_opts(title_opts=opts.TitleOpts(title="词频漏斗图"), tooltip_opts=opts.TooltipOpts(trigger="item")))
     elif chart_type == "词云图":
-        c = (WordCloud(init_opts=opts.InitOpts(theme=ThemeType.LIGHT))
+        c = (WordCloud(init_opts=init)
              .add("词频", data_pairs)
              .set_global_opts(title_opts=opts.TitleOpts(title="词频词云图")))
     else:
@@ -92,8 +97,8 @@ if url_input:
         word_freq = count_words(raw_text, min_frequency)
         top20 = word_freq[:20]
 
-        # 左右分栏：左边表格，右边图表
-        col_left, col_right = st.columns([1, 1.3])
+        # 左边表格，右边图表，右边分配更宽比例
+        col_left, col_right = st.columns([0.9, 1.6])
 
         with col_left:
             st.subheader("词频排名前 20 的词汇")
@@ -103,7 +108,7 @@ if url_input:
             chart = build_chart(selected_chart, top20)
             if chart:
                 html = chart.render_embed()
-                st.components.v1.html(html, height=600)
+                st.components.v1.html(html, height=540, scrolling=False)
                 chart.render()
     except Exception as e:
         st.error(f"出错：{e}")

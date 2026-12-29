@@ -35,12 +35,11 @@ def count_words(text, min_freq):
     filtered.sort(key=lambda x: x[1], reverse=True)
     return filtered
 
-# 3. 生成 pyecharts 图表（修复词云 add 参数，同时控制画布大小）
+# 3. 生成 pyecharts 图表（修复饼图标签重叠 + 词云参数 + 自适应画布）
 def build_chart(chart_type, word_list):
     names = [x[0] for x in word_list[:20]]
     vals = [x[1] for x in word_list[:20]]
     data_pairs = list(zip(names, vals))
-    # 控制图表画布，不要过大
     init = opts.InitOpts(theme=ThemeType.LIGHT, width="100%", height="520px")
 
     if chart_type == "柱状图":
@@ -56,13 +55,42 @@ def build_chart(chart_type, word_list):
     elif chart_type == "饼图":
         c = (Pie(init_opts=init)
              .add("", data_pairs)
-             .set_global_opts(title_opts=opts.TitleOpts(title="词频饼图"), tooltip_opts=opts.TooltipOpts(trigger="item")))
+             .set_global_opts(
+                 title_opts=opts.TitleOpts(title="词频饼图"),
+                 tooltip_opts=opts.TooltipOpts(trigger="item"),
+                 legend_opts=opts.LegendOpts(
+                     orient="vertical",
+                     pos_left="left",
+                     pos_top="middle",
+                     type_="scroll",
+                     item_width=10,
+                     item_height=10
+                 )
+             )
+             .set_series_opts(
+                 label_opts=opts.LabelOpts(is_show=False),
+                 tooltip_opts=opts.TooltipOpts(formatter="{b}: {c} ({d}%)")
+             ))
     elif chart_type == "环形图":
         c = (Pie(init_opts=init)
              .add("", data_pairs)
-             .set_series_opts(label_opts=opts.LabelOpts(formatter="{b}: {c}"))
-             .set_global_opts(title_opts=opts.TitleOpts(title="词频环形图"), tooltip_opts=opts.TooltipOpts(trigger="item"))
-             .set_series_opts(rosetype="radius"))
+             .set_global_opts(
+                 title_opts=opts.TitleOpts(title="词频环形图"),
+                 tooltip_opts=opts.TooltipOpts(trigger="item"),
+                 legend_opts=opts.LegendOpts(
+                     orient="vertical",
+                     pos_left="left",
+                     pos_top="middle",
+                     type_="scroll",
+                     item_width=10,
+                     item_height=10
+                 )
+             )
+             .set_series_opts(
+                 label_opts=opts.LabelOpts(is_show=False),
+                 tooltip_opts=opts.TooltipOpts(formatter="{b}: {c} ({d}%)"),
+                 rosetype="radius"
+             ))
     elif chart_type == "散点图":
         c = (Scatter(init_opts=init)
              .add_xaxis(names)
@@ -97,7 +125,7 @@ if url_input:
         word_freq = count_words(raw_text, min_frequency)
         top20 = word_freq[:20]
 
-        # 左边表格，右边图表，右边分配更宽比例
+        # 左边表格，右边图表
         col_left, col_right = st.columns([0.9, 1.6])
 
         with col_left:

@@ -30,7 +30,10 @@ def chart_height(chart_type):
 
 HL_COLOR = "#FF4D4F"    # 被点中的词：醒目的红
 DIM_COLOR = "#D9D9D9"   # 其余的词：浅灰
-CLOUD_DIM = "#BFBFBF"   # 词云里的灰（比图表用的灰深一点，不然看不清）
+
+# 词云专用固定配色：pyecharts 每调用一次 add() 都会随机给词上色，自己接管颜色才不会次次变
+PALETTE = ["#5470C6", "#91CC75", "#73C0DE", "#FAC858", "#EE6666",
+           "#3BA272", "#FC8452", "#9A60B4", "#EA7CCC", "#2F4554"]
 
 stop_words = {"的", "了", "是", "在", "和", "有", "我", "他", "这", "也", "就",
               "都", "而", "及", "与", "等", "可以", "一个", "我们", "他们", "这个", "那个"}
@@ -195,15 +198,33 @@ def build_chart(chart_type, word_list, highlight=None):
         c = (WordCloud(init_opts=init)
              .add("词频", list(zip(names, vals)))
              .set_global_opts(title_opts=opts.TitleOpts(title="词频词云图")))
-        if highlight:
-            c.options["series"][0]["data"] = [
-                {"name": n, "value": v,
-                 "textStyle": {"color": HL_COLOR if n == highlight else CLOUD_DIM,
-                               "fontWeight": "bolder" if n == highlight else "normal"}}
-                for n, v in items]
+        # 不管有没有高亮，颜色都自己接管（用固定调色板），pyecharts 默认是随机的
+        c.options["series"][0]["data"] = [
+            {"name": n, "value": v,
+             "textStyle": {"color": HL_COLOR if n == highlight else PALETTE[i % len(PALETTE)],
+                           "fontWeight": "bolder" if n == highlight else "normal"}}
+            for i, (n, v) in enumerate(items)]
     else:
         c = None
     return c
+
+
+def chart_html(chart, chart_type):
+    """词云里每个词摆在哪，是 ECharts 现场用 Math.random 随机的；把 Math.random 换成
+    固定种子的伪随机（xorshift32），每次重绘的布局就完全一样，只有被点中的词变色。
+
+    只替换前 5 万次调用，之后自动还原成系统随机，避免影响 ECharts 的其他逻辑。"""
+    html = chart.render_embed()
+    if chart_type == "词云图":
+        seed_script = (
+            "<script>(function(){var s=20261229,n=0,orig=Math.random;"
+            "Math.random=function(){"
+            "if(n++>50000){Math.random=orig;return orig();}"
+            "s^=s<<13;s>>>=0;s^=s>>>17;s^=s<<5;s>>>=0;"
+            "return s/4294967296;};})();</script>"
+        )
+        html = html.replace("<head>", "<head>" + seed_script, 1)
+    return html
 
 
 # ---------- 主页面 ----------
@@ -261,7 +282,7 @@ if url_input:
                 if highlight and highlight not in shown_names:
                     st.info(f"{selected_chart}只展示前 {show_count(selected_chart)} 个词，「{highlight}」不在其中，换个词频更高的或换图表类型试试。")
                 if chart:
-                    st.components.v1.html(chart.render_embed(),
+                    st.components.v1.html(chart_html(chart, selected_chart),
                                           height=chart_height(selected_chart) + 40,
                                           scrolling=False)
     except Exception as e:

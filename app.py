@@ -34,6 +34,7 @@ DIM_COLOR = "#D9D9D9"   # 其余的词：浅灰
 # 词云专用固定配色：pyecharts 每调用一次 add() 都会随机给词上色，自己接管颜色才不会次次变
 PALETTE = ["#5470C6", "#91CC75", "#73C0DE", "#FAC858", "#EE6666",
            "#3BA272", "#FC8452", "#9A60B4", "#EA7CCC", "#2F4554"]
+CLOUD_DIM = "#BFBFBF"   # 词云里未被选中的词：统一压成浅灰，让选中那个红字跳出来
 
 stop_words = {"的", "了", "是", "在", "和", "有", "我", "他", "这", "也", "就",
               "都", "而", "及", "与", "等", "可以", "一个", "我们", "他们", "这个", "那个"}
@@ -198,11 +199,14 @@ def build_chart(chart_type, word_list, highlight=None):
         c = (WordCloud(init_opts=init)
              .add("词频", list(zip(names, vals)))
              .set_global_opts(title_opts=opts.TitleOpts(title="词频词云图")))
-        # 不管有没有高亮，颜色都自己接管（用固定调色板），pyecharts 默认是随机的
+        # 不管有没有高亮，颜色都自己接管：
+        # 没选中 → 用固定调色板；选中了 → 其余全压成浅灰，只留选中那个红字
         c.options["series"][0]["data"] = [
             {"name": n, "value": v,
-             "textStyle": {"color": HL_COLOR if n == highlight else PALETTE[i % len(PALETTE)],
-                           "fontWeight": "bolder" if n == highlight else "normal"}}
+             "textStyle": {
+                 "color": HL_COLOR if n == highlight
+                 else (CLOUD_DIM if highlight else PALETTE[i % len(PALETTE)]),
+                 "fontWeight": "bolder" if n == highlight else "normal"}}
             for i, (n, v) in enumerate(items)]
     else:
         c = None

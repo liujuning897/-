@@ -15,8 +15,18 @@ st.set_page_config(layout="wide")
 
 # ---------- 参数（想改随时改这两个数） ----------
 TOP_N = 20              # 柱状图 / 折线图 / 散点图 / 词云图：展示前 20 个
-TOP_N_COMPACT = 10      # 饼图 / 环形图 / 漏斗图：项数太多必然重叠，只展示前 10 个
+TOP_N_COMPACT = 20      # 饼图 / 环形图 / 漏斗图：想改回 10 就把这里改成 10
 COMPACT_TYPES = ("饼图", "环形图", "漏斗图")
+
+
+def show_count(chart_type):
+    """这个图型实际画几个词"""
+    return TOP_N_COMPACT if chart_type in COMPACT_TYPES else TOP_N
+
+
+def chart_height(chart_type):
+    """项数多了就把画布加高，不然图例和标签会挤在一起"""
+    return 520 if show_count(chart_type) <= 12 else 640
 
 HL_COLOR = "#FF4D4F"    # 被点中的词：醒目的红
 DIM_COLOR = "#D9D9D9"   # 其余的词：浅灰
@@ -78,14 +88,14 @@ def count_words(text, min_freq):
 
 # ---------- 3. 生成 pyecharts 图表（highlight = 被点中的那个词） ----------
 def build_chart(chart_type, word_list, highlight=None):
-    limit = TOP_N_COMPACT if chart_type in COMPACT_TYPES else TOP_N
+    limit = show_count(chart_type)
     items = word_list[:limit]
     names = [x[0] for x in items]
     vals = [x[1] for x in items]
     if highlight not in names:      # 换图型或改过滤条件后，旧的高亮词可能已经不在了
         highlight = None
 
-    init = opts.InitOpts(theme=ThemeType.LIGHT, width="100%", height="520px",
+    init = opts.InitOpts(theme=ThemeType.LIGHT, width="100%", height=f"{chart_height(chart_type)}px",
                          animation_opts=opts.AnimationOpts(animation_duration=300))
 
     def item_style(n):
@@ -169,7 +179,11 @@ def build_chart(chart_type, word_list, highlight=None):
     elif chart_type == "漏斗图":
         c = (Funnel(init_opts=init)
              .add("", list(zip(names, vals)),
-                  label_opts=opts.LabelOpts(position="inside", font_size=12, color="#fff"))
+                  gap=2,
+                  min_size="35%",   # 词频差别太大时，最小的那条也不会缩成一根线
+                  label_opts=opts.LabelOpts(position="inside",
+                                            font_size=12 if limit <= 12 else 10,
+                                            color="#fff"))
              .set_global_opts(title_opts=opts.TitleOpts(title=f"词频漏斗图（前 {limit} 个）"),
                               tooltip_opts=opts.TooltipOpts(trigger="item"),
                               legend_opts=opts.LegendOpts(is_show=False)))
@@ -242,12 +256,13 @@ if url_input:
 
             with col_right:
                 chart = build_chart(selected_chart, top20, highlight)
-                # 饼图 / 环形图 / 漏斗图只画前 10 个，选中的词如果排在后面就提醒一下
-                if highlight and selected_chart in COMPACT_TYPES:
-                    shown_names = [k for k, _ in top20[:TOP_N_COMPACT]]
-                    if highlight not in shown_names:
-                        st.info(f"{selected_chart}只展示前 {TOP_N_COMPACT} 个词，「{highlight}」不在其中，换个词频更高的或换图表类型试试。")
+                # 饼图 / 环形图 / 漏斗图只画前 N 个，选中的词如果排在后面就提醒一下
+                shown_names = [k for k, _ in top20[:show_count(selected_chart)]]
+                if highlight and highlight not in shown_names:
+                    st.info(f"{selected_chart}只展示前 {show_count(selected_chart)} 个词，「{highlight}」不在其中，换个词频更高的或换图表类型试试。")
                 if chart:
-                    st.components.v1.html(chart.render_embed(), height=560, scrolling=False)
+                    st.components.v1.html(chart.render_embed(),
+                                          height=chart_height(selected_chart) + 40,
+                                          scrolling=False)
     except Exception as e:
         st.error(f"出错：{e}")

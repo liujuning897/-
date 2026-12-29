@@ -69,7 +69,7 @@ def build_chart(chart_type, word_list):
              .set_global_opts(title_opts=opts.TitleOpts(title="词频漏斗图"), tooltip_opts=opts.TooltipOpts(trigger="item")))
     elif chart_type == "词云图":
         c = (WordCloud(init_opts=opts.InitOpts(theme=ThemeType.LIGHT))
-             .add(data_pairs)
+             .add("词频", data_pairs)
              .set_global_opts(title_opts=opts.TitleOpts(title="词频词云图")))
     else:
         c = None
